@@ -8,10 +8,11 @@ Embedding backends (Cohere, Voyage, etc.) convert these to their API format.
 
 from __future__ import annotations
 
-from typing import Any, List, Optional, Union
+from typing import List, Optional, Union
 
 from llama_index.core.base.llms.types import (
     AudioBlock,
+    ContentBlock,
     ImageBlock,
     TextBlock,
     VideoBlock,
@@ -24,7 +25,7 @@ MixedEmbeddingContent = List[EmbeddableContentBlock]
 
 
 def content_blocks_to_mixed_embedding_content(
-    blocks: List[Any],
+    blocks: List[ContentBlock],
 ) -> Optional[MixedEmbeddingContent]:
     """
     Extract mixed (interleaved) embeddable content from content blocks.

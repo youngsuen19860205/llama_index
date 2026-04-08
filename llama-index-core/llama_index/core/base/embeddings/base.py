@@ -37,6 +37,18 @@ import llama_index.core.instrumentation as instrument
 dispatcher = instrument.get_dispatcher(__name__)
 
 
+def _mixed_content_for_node_embed_call(
+    node: BaseNode, metadata_mode: MetadataMode
+) -> MixedEmbeddingContent:
+    """Content for embed_batch: mixed blocks if present, else a single text block."""
+    from llama_index.core.base.llms.types import TextBlock
+
+    mixed = node.get_mixed_embedding_content(metadata_mode=metadata_mode)
+    if mixed is not None:
+        return mixed
+    return [TextBlock(text=node.get_content(metadata_mode=metadata_mode))]
+
+
 class SimilarityMode(str, Enum):
     """Modes for similarity/distance."""
 
@@ -109,7 +121,9 @@ class BaseEmbedding(TransformComponent, DispatcherSpanMixin):
         """
         Whether this embedding model supports joint embedding of interleaved
         text and image content (mixed multimodal embedding).
-        When True, nodes with mixed content will use embed().
+        When any node in a batch has mixed content, the whole batch uses
+        embed_batch; if this is False, __call__ / acall raise instead of
+        falling back to text-only embedding.
         """
         return False
 
@@ -773,113 +787,66 @@ class BaseEmbedding(TransformComponent, DispatcherSpanMixin):
 
     def __call__(self, nodes: Sequence[BaseNode], **kwargs: Any) -> Sequence[BaseNode]:
         show_progress = kwargs.pop("show_progress", False)
-        mixed_indices: List[int] = []
-        text_indices: List[int] = []
-        for i, node in enumerate(nodes):
-            mixed_content = node.get_mixed_embedding_content(
-                metadata_mode=MetadataMode.EMBED
+        any_mixed = any(
+            node.get_mixed_embedding_content(metadata_mode=MetadataMode.EMBED)
+            is not None
+            for node in nodes
+        )
+        if any_mixed:
+            if not self.supports_mixed_embedding:
+                raise ValueError(
+                    "One or more nodes have mixed (multimodal) content, but this "
+                    "embedding model does not support mixed embedding "
+                    "(supports_mixed_embedding is False). Use a model that sets "
+                    "supports_mixed_embedding=True or split mixed and text-only nodes."
+                )
+            contents = [
+                _mixed_content_for_node_embed_call(node, MetadataMode.EMBED)
+                for node in nodes
+            ]
+            embeddings = self.embed_batch(
+                contents, show_progress=show_progress, **kwargs
             )
-            if mixed_content is not None and self.supports_mixed_embedding:
-                mixed_indices.append(i)
-            else:
-                text_indices.append(i)
-
-        # Batch text embeddings
-        text_nodes = [nodes[i] for i in text_indices]
-        if text_nodes:
-            text_embeddings = self.get_text_embedding_batch(
-                [
-                    node.get_content(metadata_mode=MetadataMode.EMBED)
-                    for node in text_nodes
-                ],
+        else:
+            embeddings = self.get_text_embedding_batch(
+                [node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes],
                 show_progress=show_progress,
                 **kwargs,
             )
-        else:
-            text_embeddings = []
-
-        # Mixed embeddings (batched)
-        mixed_contents: List[MixedEmbeddingContent] = []
-        for i in mixed_indices:
-            content = nodes[i].get_mixed_embedding_content(
-                metadata_mode=MetadataMode.EMBED
-            )
-            if content is not None:
-                mixed_contents.append(content)
-        if mixed_contents:
-            mixed_embeddings = self.embed_batch(
-                mixed_contents,
-                show_progress=show_progress,
-                **kwargs,
-            )
-        else:
-            mixed_embeddings = []
-
-        # Assign in original order
-        text_pos = 0
-        mixed_pos = 0
-        for i, node in enumerate(nodes):
-            if i in mixed_indices:
-                node.embedding = mixed_embeddings[mixed_pos]
-                mixed_pos += 1
-            else:
-                node.embedding = text_embeddings[text_pos]
-                text_pos += 1
-
+        for node, embedding in zip(nodes, embeddings):
+            node.embedding = embedding
         return nodes
 
     async def acall(
         self, nodes: Sequence[BaseNode], **kwargs: Any
     ) -> Sequence[BaseNode]:
         show_progress = kwargs.pop("show_progress", False)
-        mixed_indices = []
-        text_indices = []
-        for i, node in enumerate(nodes):
-            mixed_content = node.get_mixed_embedding_content(
-                metadata_mode=MetadataMode.EMBED
+        any_mixed = any(
+            node.get_mixed_embedding_content(metadata_mode=MetadataMode.EMBED)
+            is not None
+            for node in nodes
+        )
+        if any_mixed:
+            if not self.supports_mixed_embedding:
+                raise ValueError(
+                    "One or more nodes have mixed (multimodal) content, but this "
+                    "embedding model does not support mixed embedding "
+                    "(supports_mixed_embedding is False). Use a model that sets "
+                    "supports_mixed_embedding=True or split mixed and text-only nodes."
+                )
+            contents = [
+                _mixed_content_for_node_embed_call(node, MetadataMode.EMBED)
+                for node in nodes
+            ]
+            embeddings = await self.aembed_batch(
+                contents, show_progress=show_progress, **kwargs
             )
-            if mixed_content is not None and self.supports_mixed_embedding:
-                mixed_indices.append(i)
-            else:
-                text_indices.append(i)
-
-        text_nodes = [nodes[i] for i in text_indices]
-        if text_nodes:
-            text_embeddings = await self.aget_text_embedding_batch(
-                [
-                    node.get_content(metadata_mode=MetadataMode.EMBED)
-                    for node in text_nodes
-                ],
+        else:
+            embeddings = await self.aget_text_embedding_batch(
+                [node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes],
                 show_progress=show_progress,
                 **kwargs,
             )
-        else:
-            text_embeddings = []
-
-        mixed_contents = []
-        for i in mixed_indices:
-            content = nodes[i].get_mixed_embedding_content(
-                metadata_mode=MetadataMode.EMBED
-            )
-            if content is not None:
-                mixed_contents.append(content)
-        if mixed_contents:
-            mixed_embeddings = await self.aembed_batch(
-                mixed_contents,
-                show_progress=show_progress,
-                **kwargs,
-            )
-        else:
-            mixed_embeddings = []
-
-        text_pos = 0
-        mixed_pos = 0
-        for i, node in enumerate(nodes):
-            if i in mixed_indices:
-                node.embedding = mixed_embeddings[mixed_pos]
-                mixed_pos += 1
-            else:
-                node.embedding = text_embeddings[text_pos]
-                text_pos += 1
-
+        for node, embedding in zip(nodes, embeddings):
+            node.embedding = embedding
         return nodes

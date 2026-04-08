@@ -25,6 +25,7 @@ from typing import (
     Optional,
     Sequence,
     Union,
+    cast,
 )
 
 import filetype
@@ -388,12 +389,15 @@ class BaseNode(BaseComponent):
         embedding path instead. When non-None, the embedding model embeds the
         returned blocks jointly via embed() (same types as Node/LLM content blocks).
         """
+        from llama_index.core.base.llms.types import ContentBlock
         from llama_index.core.embeddings.mixed_embedding_utils import (
             content_blocks_to_mixed_embedding_content,
         )
 
         blocks = self.get_content_blocks(metadata_mode=metadata_mode)
-        return content_blocks_to_mixed_embedding_content(blocks)
+        return content_blocks_to_mixed_embedding_content(
+            cast(List[ContentBlock], blocks)
+        )
 
     @property
     @abstractmethod

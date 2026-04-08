@@ -34,6 +34,8 @@ readme = "README.md"
 license = "MIT"
 dependencies = [
     "llama-index-core>=0.13.0,<0.15",
+    # pyobvector imports Expression from sqlglot; sqlglot 30+ only exports Expr at package root.
+    "sqlglot>=26.0.1,<30",
     "pyobvector>=0.2.0,<0.3",
 ]
 
