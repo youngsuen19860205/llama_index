@@ -36,6 +36,8 @@ dependencies = [
     "llama-index-embeddings-huggingface>=0.6.0,<0.7",
     "llama-index-core>=0.13.0,<0.15",
     "optimum[exporters]",
+    # Provides `optimum.onnxruntime` modules (installed via optimum's onnxruntime extra)
+    "optimum-onnx[onnxruntime]>=0.1.0",
 ]
 
 [tool.codespell]

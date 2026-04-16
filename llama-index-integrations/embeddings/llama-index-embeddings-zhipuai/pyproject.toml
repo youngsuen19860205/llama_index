@@ -34,6 +34,8 @@ readme = "README.md"
 license = "MIT"
 dependencies = [
     "zhipuai>=2.1.5.20230904,<3",
+    # zhipuai imports sniffio but doesn't declare it in requires_dist (as of 2.1.5.20250825)
+    "sniffio>=1.3.0,<2",
     "llama-index-core>=0.13.0,<0.15",
 ]
 

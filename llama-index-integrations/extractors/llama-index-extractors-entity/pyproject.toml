@@ -34,7 +34,9 @@ readme = "README.md"
 license = "MIT"
 dependencies = [
     "span-marker>=1.5.0",
-    "huggingface-hub>=0.23.0",
+    # span-marker 1.5.0 expects DatasetFilter exported from huggingface_hub.__init__.
+    # That symbol was removed in huggingface-hub 0.24.0.
+    "huggingface-hub>=0.23.0,<0.24.0",
     "llama-index-core>=0.13.0,<0.15",
 ]
 
